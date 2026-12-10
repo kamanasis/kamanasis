@@ -147,7 +147,7 @@ def moon(now, r=18):
     tx = max(0.0, min(1.0, (ha + 105.0) / 210.0))
     ty = max(0.0, min(1.0, alt / 90.0))
     cx = 60.0 + tx * 740.0
-    cy = 178.0 - ty * 116.0
+    cy = 132.0 - ty * 72.0
     flip = "" if waxing else f' transform="translate({2 * cx:.1f} 0) scale(-1 1)"'
     shape = (f"M{cx:.1f} {cy - r:.1f}A{r} {r} 0 0 1 {cx:.1f} {cy + r:.1f}"
              f"A{r * abs(1 - 2 * lit):.2f} {r} 0 0 {int(lit > .5)} {cx:.1f} {cy - r:.1f}Z")
