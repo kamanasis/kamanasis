@@ -2,10 +2,16 @@ name: Commit City
 
 on:
   schedule:
-    - cron: "7,37 * * * *"   # every 30 minutes, to keep the moon current
+    - cron: "*/5 * * * *"   # every 5 minutes to keep contributions & moon in sync
+  repository_dispatch:
+    types: [refresh-city]
   workflow_dispatch:
   push:
     branches: [main]
+
+concurrency:
+  group: commit-city
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -19,7 +25,7 @@ jobs:
       - name: Draw the skyline
         env:
           GH_USER: ${{ github.repository_owner }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
         run: python3 city.py
 
       - name: Publish to the output branch

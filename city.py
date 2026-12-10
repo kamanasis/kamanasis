@@ -3,11 +3,23 @@ One building per week, one window per day. Run with --sample for made-up data.""
 import datetime as dt, json, math, os, random, sys, urllib.request
 
 def fetch():
-    query = """query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{
-      weeks{contributionDays{date contributionCount}}}}}}"""
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    now_ist = dt.datetime.now(ist)
+    to_dt = now_ist.replace(hour=23, minute=59, second=59, microsecond=0).astimezone(dt.timezone.utc)
+    from_dt = (now_ist - dt.timedelta(days=364)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(dt.timezone.utc)
+    query = """query($u:String!,$from:DateTime!,$to:DateTime!){
+      user(login:$u){contributionsCollection(from:$from,to:$to){contributionCalendar{
+        weeks{contributionDays{date contributionCount}}}}}}"""
     req = urllib.request.Request(
         "https://api.github.com/graphql",
-        json.dumps({"query": query, "variables": {"u": os.environ["GH_USER"]}}).encode(),
+        json.dumps({
+            "query": query,
+            "variables": {
+                "u": os.environ["GH_USER"],
+                "from": from_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "to": to_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        }).encode(),
         {"Authorization": "bearer " + os.environ["GH_TOKEN"]})
     data = json.load(urllib.request.urlopen(req, timeout=30))
     if data.get("errors"):
@@ -160,7 +172,7 @@ def draw(weeks, is_sample, now=None):
         out.append(f'<circle class="star" cx="{r.randint(10, W-10)}" cy="{r.randint(42, 118)}" r="{r.choice([.7,1,1.4])}" style="animation-delay:-{r.random()*4:.1f}s"/>')
     x = 12
     while x < W - 12:
-        bw, bh = min(r.randint(18, 40), W - 12 - x), r.randint(50, 112)
+        bw, bh = min(r.randint(18, 40), W - 12 - x), r.randint(60, 126)
         out.append(f'<rect x="{x}" y="{ground-bh}" width="{bw}" height="{bh}" fill="#151b36"/>')
         x += bw
     moon_disc, moon_label = moon(now or dt.datetime.now(dt.timezone.utc))
@@ -173,7 +185,7 @@ def draw(weeks, is_sample, now=None):
     out.append('<g id="town">')
     for i, (week, total) in enumerate(zip(weeks, totals)):
         x = 18 + i * step
-        h = 48 + 104 * (total / peak) ** .5
+        h = 82 + 30 * (total / peak) ** .5
         top = ground - h
         out.append(f'<g class="b" style="animation-delay:{i*.022:.2f}s"><rect x="{x:.1f}" y="{top:.1f}" width="{step-3:.1f}" height="{h:.1f}" rx="1.5" fill="#1c2340" stroke="#2f3a66" stroke-width=".7"/>')
         out.append(f'<g class="lights" style="animation-delay:{.7+i*.022:.2f}s">')
