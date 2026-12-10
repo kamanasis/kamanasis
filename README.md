@@ -1,16 +1,25 @@
-## Hi there 👋
+<div align="center">
 
-<!--
-**kamanasis/kamanasis** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
+<img width="100%" src="./terminal.svg" alt="Kamanasis: Computer Science student and builder, working on Resumix and HealthSetu" />
 
-Here are some ideas to get you started:
+</div>
 
-- 🔭 I’m currently working on ...
-- 🌱 I’m currently learning ...
-- 👯 I’m looking to collaborate on ...
-- 🤔 I’m looking for help with ...
-- 💬 Ask me about ...
-- 📫 How to reach me: ...
-- 😄 Pronouns: ...
-- ⚡ Fun fact: ...
--->
+<br/>
+
+### Selected work
+
+| Project | What it does | Built with |
+|:--|:--|:--|
+| [**Resumix →**](https://github.com/kamanasis/Resumix) | AI resume analysis and tailoring with ATS evaluation | `TypeScript` |
+| [**HealthSetu →**](https://github.com/kamanasis/HealthSetu) | Connects patients, doctors and hospitals around health records | `React` `FastAPI` |
+| [**Multi-agent finance →**](https://github.com/kamanasis/multi-agent-finance) | [Live demo](https://multi-agent-finance-theta.vercel.app/) | `JavaScript` |
+
+<br/>
+
+### Contributions
+
+<div align="center">
+
+<img width="100%" src="https://raw.githubusercontent.com/kamanasis/kamanasis/output/city.svg" alt="My contributions as a city skyline: one building per week, one lit window per active day" />
+
+</div>

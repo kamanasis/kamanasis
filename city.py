@@ -1,0 +1,252 @@
+"""Draws your last year of GitHub contributions as a night skyline (city.svg).
+One building per week, one window per day. Run with --sample for made-up data."""
+import datetime as dt, json, math, os, random, sys, urllib.request
+
+def fetch():
+    query = """query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{
+      weeks{contributionDays{date contributionCount}}}}}}"""
+    req = urllib.request.Request(
+        "https://api.github.com/graphql",
+        json.dumps({"query": query, "variables": {"u": os.environ["GH_USER"]}}).encode(),
+        {"Authorization": "bearer " + os.environ["GH_TOKEN"]})
+    data = json.load(urllib.request.urlopen(req, timeout=30))
+    if data.get("errors"):
+        sys.exit(str(data["errors"]))
+    return data["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+
+def sample():
+    r, today = random.Random(7), dt.date.today()
+    day = today - dt.timedelta(days=364)
+    day -= dt.timedelta(days=(day.weekday() + 1) % 7)   # weeks start on Sunday
+    weeks = []
+    while day <= today:
+        if not weeks or day.weekday() == 6:
+            weeks.append({"contributionDays": []})
+            busy = r.random()
+        count = r.randint(1, 9) if r.random() < busy * .8 else 0
+        weeks[-1]["contributionDays"].append({"date": day.isoformat(), "contributionCount": count})
+        day += dt.timedelta(days=1)
+    return weeks
+
+def moon_phase(now):
+    """Real moon phase at a given UTC time: (fraction lit 0..1, is it waxing).
+    Uses the formula from Jean Meeus, Astronomical Algorithms, chapter 48."""
+    T = (now - dt.datetime(2000, 1, 1, 12, tzinfo=dt.timezone.utc)).total_seconds() / 86400 / 36525
+    D = math.radians(297.8501921 + 445267.1114034 * T)    # moon's mean elongation
+    M = math.radians(357.5291092 + 35999.0502909 * T)     # sun's mean anomaly
+    m = math.radians(134.9633964 + 477198.8675055 * T)    # moon's mean anomaly
+    angle = (180 - math.degrees(D) - 6.289 * math.sin(m) + 2.100 * math.sin(M)
+             - 1.274 * math.sin(2 * D - m) - 0.658 * math.sin(2 * D)
+             - 0.214 * math.sin(2 * m) - 0.110 * math.sin(D))
+    lit = (1 + math.cos(math.radians(angle))) / 2
+    waxing = (180 - angle) % 360 < 180
+    return lit, waxing
+
+CITY, LAT, LON = "Kolkata", 22.5726, 88.3639
+
+# Meeus, Astronomical Algorithms, chapter 47 (Tables 47.A and 47.B main terms)
+_MOON_LR = (
+    (0, 0, 1, 0, 6288774, -20905355), (2, 0, -1, 0, 1274027, -3699111),
+    (2, 0, 0, 0, 658314, -2955968), (0, 0, 2, 0, 213618, -569925),
+    (0, 1, 0, 0, -185116, 48888), (0, 0, 0, 2, -114332, -3149),
+    (2, 0, -2, 0, 58793, 246158), (2, -1, -1, 0, 57066, -152138),
+    (2, 0, 1, 0, 53322, -170733), (2, -1, 0, 0, 45758, -204586),
+    (0, 1, -1, 0, -40923, -129620), (1, 0, 0, 0, -34720, 108743),
+    (0, 1, 1, 0, -30383, 104755), (2, 0, 0, -2, 15327, 10321),
+    (0, 0, 1, 2, -12528, 0), (0, 0, 1, -2, 10980, 79661),
+    (4, 0, -1, 0, 10675, -34782), (0, 0, 3, 0, 10034, -23210),
+    (4, 0, -2, 0, 8548, -21636), (2, 1, -1, 0, -7888, 24208),
+    (2, 1, 0, 0, -6766, 30824), (1, 0, -1, 0, -5163, -8379),
+    (1, 1, 0, 0, 4987, -16675), (2, -1, 1, 0, 4036, -12831),
+    (2, 0, 2, 0, 3994, -10445), (4, 0, 0, 0, 3861, -11650),
+    (2, 0, -3, 0, 3665, 14403), (0, 1, -2, 0, -2689, -7003),
+    (2, 0, -1, 2, -2602, 0), (2, -1, -2, 0, 2390, 10056),
+)
+_MOON_B = (
+    (0, 0, 0, 1, 5128122), (0, 0, 1, 1, 280602), (0, 0, 1, -1, 277693),
+    (2, 0, 0, -1, 173237), (2, 0, -1, 1, 55413), (2, 0, -1, -1, 46271),
+    (2, 0, 0, 1, 32573), (0, 0, 2, 1, 17198), (2, 0, 1, -1, 9266),
+    (0, 0, 2, -1, 8822), (2, -1, 0, -1, 8216), (2, 0, -2, -1, 4324),
+    (2, 0, 1, 1, 4200), (2, 1, 0, -1, -3359), (2, -1, -1, 1, 2463),
+    (2, -1, 0, 1, 2211), (2, -1, -1, -1, 2065), (0, 1, -1, -1, -1870),
+    (4, 0, -1, -1, 1828), (0, 1, 0, 1, -1794),
+)
+
+def moon_pos(now, lat=LAT, lon=LON):
+    """Topocentric apparent (altitude_deg, hour_angle_deg) for (lat, lon) at UTC `now`.
+    Uses Jean Meeus, Astronomical Algorithms, chapters 12, 13, 22, 40 and 47."""
+    days_j2000 = (now - dt.datetime(2000, 1, 1, 12, tzinfo=dt.timezone.utc)).total_seconds() / 86400.0
+    T = (days_j2000 + 69.0 / 86400.0) / 36525.0
+    Lp = 218.3164477 + 481267.88123421 * T - 0.0015786 * T**2 + T**3 / 538841 - T**4 / 65194000
+    D = math.radians(297.8501921 + 445267.1114034 * T - 0.0018819 * T**2 + T**3 / 545868)
+    M = math.radians(357.5291092 + 35999.0502909 * T - 0.0001536 * T**2)
+    m = math.radians(134.9633964 + 477198.8675055 * T + 0.0087414 * T**2 + T**3 / 69699)
+    F = math.radians(93.2720950 + 483202.0175233 * T - 0.0036539 * T**2)
+    E = 1.0 - 0.002516 * T - 0.0000074 * T**2
+    A1 = math.radians(119.75 + 131.849 * T)
+    A2 = math.radians(53.09 + 479264.290 * T)
+    A3 = math.radians(313.45 + 481266.484 * T)
+
+    sl = 3958 * math.sin(A1) + 1962 * math.sin(math.radians(Lp) - F) + 318 * math.sin(A2)
+    sr = 0
+    for d, cm, cm_, cf, cl, cr in _MOON_LR:
+        e_fac = E if abs(cm) == 1 else (E * E if abs(cm) == 2 else 1.0)
+        arg = d * D + cm * M + cm_ * m + cf * F
+        sl += cl * e_fac * math.sin(arg)
+        if cr:
+            sr += cr * e_fac * math.cos(arg)
+    sb = -2235 * math.sin(math.radians(Lp)) + 382 * math.sin(A3) + 175 * math.sin(A1 - F) + 175 * math.sin(A1 + F) + 127 * math.sin(math.radians(Lp) - m) - 115 * math.sin(math.radians(Lp) + m)
+    for d, cm, cm_, cf, cb in _MOON_B:
+        e_fac = E if abs(cm) == 1 else (E * E if abs(cm) == 2 else 1.0)
+        sb += cb * e_fac * math.sin(d * D + cm * M + cm_ * m + cf * F)
+
+    lam = math.radians(Lp + sl / 1e6)
+    beta = math.radians(sb / 1e6)
+    dist_km = 385000.56 + sr / 1000.0
+    eps = math.radians(23.4392911 - 0.0130042 * T)
+
+    ra = math.atan2(math.sin(lam) * math.cos(eps) - math.tan(beta) * math.sin(eps), math.cos(lam))
+    dec = math.asin(math.sin(beta) * math.cos(eps) + math.cos(beta) * math.sin(eps) * math.sin(lam))
+
+    gmst = (280.46061837 + 360.98564736629 * days_j2000 + 0.000387933 * (days_j2000 / 36525.0)**2) % 360.0
+    ha = math.radians(((gmst + lon - math.degrees(ra) + 180.0) % 360.0) - 180.0)
+    phi = math.radians(lat)
+
+    sin_h = math.sin(phi) * math.sin(dec) + math.cos(phi) * math.cos(dec) * math.cos(ha)
+    h_geo = math.asin(max(-1.0, min(1.0, sin_h)))
+    pi = math.asin(6378.14 / dist_km)
+    h_topo = math.degrees(h_geo - pi * math.cos(h_geo))
+    if h_topo > -0.6:
+        # Bennett atmospheric refraction (degrees)
+        h_topo += 1.02 / math.tan(math.radians(h_topo + 10.3 / (h_topo + 5.11))) / 60.0
+    return h_topo, math.degrees(ha)
+
+def moon(now, r=18):
+    """Return (moon_svg, label_svg). East/rising on left, west/setting on right."""
+    lit, waxing = moon_phase(now)
+    alt, ha = moon_pos(now)
+    side = "waxing" if waxing else "waning"
+    if lit < .01: name = "new moon"
+    elif lit > .99: name = "full moon"
+    elif .46 <= lit <= .54: name = "first quarter" if waxing else "last quarter"
+    else: name = f"{side} {'crescent' if lit < .5 else 'gibbous'}"
+    if alt <= 0:
+        return "", f'<text x="840" y="30" text-anchor="end" style="font-size:11px">{CITY} · moon below horizon</text>'
+    tx = max(0.0, min(1.0, (ha + 105.0) / 210.0))
+    ty = max(0.0, min(1.0, alt / 90.0))
+    cx = 60.0 + tx * 740.0
+    cy = 178.0 - ty * 116.0
+    flip = "" if waxing else f' transform="translate({2 * cx:.1f} 0) scale(-1 1)"'
+    shape = (f"M{cx:.1f} {cy - r:.1f}A{r} {r} 0 0 1 {cx:.1f} {cy + r:.1f}"
+             f"A{r * abs(1 - 2 * lit):.2f} {r} 0 0 {int(lit > .5)} {cx:.1f} {cy - r:.1f}Z")
+    disc = (f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="40" fill="url(#glow)" opacity="{.2 + .8 * lit:.2f}"/>'
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r}" fill="#252c4d" stroke="#454e78" stroke-width=".8"/>'
+            f'<path d="{shape}" fill="#f0e6c0"{flip}/>')
+    label = f'<text x="840" y="30" text-anchor="end" style="font-size:11px">{CITY} · {name} · {lit:.0%} lit</text>'
+    return disc, label
+
+def draw(weeks, is_sample, now=None):
+    W, H, ground = 860, 340, 240
+    days = [d["contributionCount"] for w in weeks for d in w["contributionDays"]]
+    totals = [sum(d["contributionCount"] for d in w["contributionDays"]) for w in weeks]
+    peak = max(totals) or 1
+    streak = best = 0
+    for c in days:
+        streak = streak + 1 if c else 0
+        best = max(best, streak)
+    r = random.Random(1)
+    out = [f'<rect width="{W}" height="{H}" rx="14" fill="url(#sky)"/>']
+    for _ in range(55):
+        out.append(f'<circle class="star" cx="{r.randint(10, W-10)}" cy="{r.randint(42, 118)}" r="{r.choice([.7,1,1.4])}" style="animation-delay:-{r.random()*4:.1f}s"/>')
+    x = 12
+    while x < W - 12:
+        bw, bh = min(r.randint(18, 40), W - 12 - x), r.randint(50, 112)
+        out.append(f'<rect x="{x}" y="{ground-bh}" width="{bw}" height="{bh}" fill="#151b36"/>')
+        x += bw
+    moon_disc, moon_label = moon(now or dt.datetime.now(dt.timezone.utc))
+    if moon_disc:
+        out.append(moon_disc)
+    step = (W - 36) / len(weeks)
+    month = None
+    top_week = totals.index(max(totals))
+    out.append('<path class="shoot" d="M250 52l42 17" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>')
+    out.append('<g id="town">')
+    for i, (week, total) in enumerate(zip(weeks, totals)):
+        x = 18 + i * step
+        h = 48 + 104 * (total / peak) ** .5
+        top = ground - h
+        out.append(f'<g class="b" style="animation-delay:{i*.022:.2f}s"><rect x="{x:.1f}" y="{top:.1f}" width="{step-3:.1f}" height="{h:.1f}" rx="1.5" fill="#1c2340" stroke="#2f3a66" stroke-width=".7"/>')
+        out.append(f'<g class="lights" style="animation-delay:{.7+i*.022:.2f}s">')
+        for j, d in enumerate(week["contributionDays"]):
+            c, floor = d["contributionCount"], (h - 8) / 7
+            y, tall = f"{ground - 4 - (j + 1) * floor + 1.5:.1f}", f"{floor - 3:.1f}"
+            if c:
+                colour = "#fff3b0" if c >= 6 else "#ffc857" if c >= 3 else "#58a6ff"
+                cls = f' class="w" style="animation-delay:{r.random()*6+2:.1f}s"' if r.random() < .12 else ''
+                out.append(f'<rect{cls} x="{x+2.5:.1f}" y="{y}" width="{step-8:.1f}" height="{tall}" fill="{colour}"/>')
+            else:
+                out.append(f'<rect x="{x+2.5:.1f}" y="{y}" width="{step-8:.1f}" height="{tall}" fill="#0d1230"/>')
+        out.append('</g>')
+        mid = x + (step - 3) / 2
+        if i == top_week and max(totals):
+            out.append(f'<path d="M{x:.1f} {top:.1f}L{mid:.1f} {top-26:.1f}L{x+step-3:.1f} {top:.1f}Z" fill="#ffc857"/>')
+        elif i != len(weeks) - 1 and total:
+            roof = i % 4
+            if roof == 1:
+                out.append(f'<rect x="{x+2.5:.1f}" y="{top-5:.1f}" width="{step-8:.1f}" height="5" fill="#2f3a66"/>')
+            elif roof == 2:
+                out.append(f'<path d="M{mid:.1f} {top:.1f}v-9" stroke="#2f3a66" stroke-width="1.5"/>')
+            elif roof == 3:
+                out.append(f'<path d="M{x:.1f} {top:.1f}L{x+step-3:.1f} {top-7:.1f}V{top:.1f}Z" fill="#2f3a66"/>')
+        if i == len(weeks) - 1:
+            tip = top - 26 if i == top_week and total else top
+            cx = x + (step - 3) / 2
+            out.append(f'<path d="M{cx:.1f} {tip:.1f}v-16" stroke="#8b949e"/><circle class="beacon" cx="{cx:.1f}" cy="{tip-18:.1f}" r="3" fill="#ff5f57"/>')
+        out.append('</g>')
+        first = dt.date.fromisoformat(week["contributionDays"][0]["date"])
+        if first.month != month and first.day <= 7:
+            out.append(f'<text x="{x:.1f}" y="{ground+62}">{first:%b}</text>')
+        month = first.month
+    out.append('</g>')
+    # reflection, and water ripples
+    out.append(f'<g clip-path="url(#water)"><use href="#town" opacity=".22" transform="translate(0 {ground*1.4+1:.0f}) scale(1 -.4)"/></g>')
+    for k in range(14):
+        out.append(f'<path class="ripple" d="M{r.randint(20, W-80)} {ground+8+k*3}h{r.randint(14, 46)}" stroke="#58a6ff" stroke-opacity=".3" style="animation-delay:-{k*.4:.1f}s"/>')
+    out.append(f'<path d="M12 {ground+.5}H{W-12}" stroke="#58a6ff" stroke-opacity=".6"/>')
+    out.append(f'<text x="20" y="326" class="s">{sum(days):,} contributions · longest streak {best} days · busiest week {max(totals)}</text>')
+    for k, (colour, label) in enumerate([("#58a6ff", "1-2"), ("#ffc857", "3-5"), ("#fff3b0", "6+")]):
+        lx = 690 + k * 52
+        out.append(f'<rect x="{lx}" y="316" width="8" height="11" fill="{colour}"/><text x="{lx+13}" y="326">{label}</text>')
+    out.append('<text x="20" y="30" class="t">COMMIT CITY</text>')
+    if is_sample:
+        out.append('<text x="345" y="30" class="t" text-anchor="middle" style="fill:#ff7b72;letter-spacing:1px">SAMPLE DATA · NOT YOUR REAL ACTIVITY</text>')
+    out.append(moon_label)
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="My contributions as a city skyline">
+<defs><clipPath id="water"><rect x="0" y="{ground}" width="{W}" height="48"/></clipPath><radialGradient id="glow"><stop offset=".3" stop-color="#f0e6c0" stop-opacity=".22"/><stop offset="1" stop-color="#f0e6c0" stop-opacity="0"/></radialGradient><linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#0d1230"/><stop offset="1" stop-color="#0d1117"/></linearGradient></defs>
+<style>
+text{{font:12px ui-monospace,Menlo,Consolas,monospace;fill:#8b949e}}
+.t{{font-weight:700;letter-spacing:2px;fill:#c9d1d9}}.s{{font-size:13px;fill:#c9d1d9}}
+.b{{transform-origin:0 {ground}px;animation:rise 1.4s cubic-bezier(.16,1,.3,1) both}}
+@keyframes rise{{from{{transform:scaleY(0)}}to{{transform:scaleY(1)}}}}
+.star{{fill:#fff;animation:tw 4s ease-in-out infinite}}
+.w{{animation:dim 6s ease-in-out infinite}}
+@keyframes dim{{50%{{opacity:.45}}}}
+.lights{{animation:fade 1.2s ease-out both}}
+@keyframes fade{{from{{opacity:0}}to{{opacity:1}}}}
+.ripple{{animation:drift 7s ease-in-out infinite alternate}}
+@keyframes drift{{from{{transform:translateX(-12px);opacity:.3}}to{{transform:translateX(12px);opacity:1}}}}
+.shoot{{opacity:0;animation:shoot 9s 3s ease-in infinite}}
+@keyframes shoot{{0%{{opacity:0;transform:translate(0,0)}}3%{{opacity:1}}12%,100%{{opacity:0;transform:translate(150px,60px)}}}}
+.beacon{{animation:tw 2.4s ease-in-out infinite}}
+@keyframes tw{{50%{{opacity:.2}}}}
+@media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}
+</style>
+{chr(10).join(out)}
+</svg>
+'''
+
+if __name__ == "__main__":
+    is_sample = "--sample" in sys.argv
+    os.makedirs("dist", exist_ok=True)
+    with open("dist/city.svg", "w", encoding="utf-8") as f:
+        f.write(draw(sample() if is_sample else fetch(), is_sample))
