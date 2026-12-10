@@ -4,7 +4,7 @@ import datetime as dt, json, math, os, random, sys, urllib.request
 
 def fetch():
     query = """query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{
-      weeks{contributionDays{date contributionCount}}}}}}"""
+      totalContributions weeks{contributionDays{date contributionCount contributionLevel}}}}}}"""
     req = urllib.request.Request(
         "https://api.github.com/graphql",
         json.dumps({"query": query, "variables": {"u": os.environ["GH_USER"]}}).encode(),
@@ -12,7 +12,15 @@ def fetch():
     data = json.load(urllib.request.urlopen(req, timeout=30))
     if data.get("errors"):
         sys.exit(str(data["errors"]))
-    return data["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+    cal = data["data"]["user"]["contributionsCollection"]["contributionCalendar"]
+    drawn = sum(d["contributionCount"] for w in cal["weeks"] for d in w["contributionDays"])
+    if drawn != cal["totalContributions"]:      # never publish a city that disagrees with GitHub
+        sys.exit(f"Calendar mismatch: days add up to {drawn}, GitHub says {cal['totalContributions']}")
+    return cal["weeks"]
+
+# GitHub's own shade for each day, so a window always matches the square in your chart
+LEVELS = {"NONE": "#0d1230", "FIRST_QUARTILE": "#2f6bd8", "SECOND_QUARTILE": "#58c4ff",
+          "THIRD_QUARTILE": "#ffa53d", "FOURTH_QUARTILE": "#fff3b0"}
 
 def sample():
     r, today = random.Random(7), dt.date.today()
@@ -24,7 +32,9 @@ def sample():
             weeks.append({"contributionDays": []})
             busy = r.random()
         count = r.randint(1, 9) if r.random() < busy * .8 else 0
-        weeks[-1]["contributionDays"].append({"date": day.isoformat(), "contributionCount": count})
+        level = list(LEVELS)[(count + 1) // 2 if count < 7 else 4]
+        weeks[-1]["contributionDays"].append(
+            {"date": day.isoformat(), "contributionCount": count, "contributionLevel": level})
         day += dt.timedelta(days=1)
     return weeks
 
@@ -173,20 +183,14 @@ def draw(weeks, is_sample, now=None):
     out.append('<g id="town">')
     for i, (week, total) in enumerate(zip(weeks, totals)):
         x = 18 + i * step
-        h = 82 + 30 * (total / peak) ** .5
+        h = 86 + 28 * (total / peak) ** .5
         top = ground - h
         out.append(f'<g class="b" style="animation-delay:{i*.022:.2f}s"><rect x="{x:.1f}" y="{top:.1f}" width="{step-3:.1f}" height="{h:.1f}" rx="1.5" fill="#1c2340" stroke="#2f3a66" stroke-width=".7"/>')
         out.append(f'<g class="lights" style="animation-delay:{.7+i*.022:.2f}s">')
         for d in week["contributionDays"]:
-            j = (dt.date.fromisoformat(d["date"]).weekday() + 1) % 7
-            c, floor = d["contributionCount"], (h - 8) / 7
-            y, tall = f"{ground - 4 - (j + 1) * floor + 1.5:.1f}", f"{floor - 3:.1f}"
-            if c:
-                colour = "#fff3b0" if c >= 6 else "#ffc857" if c >= 3 else "#58a6ff"
-                cls = f' class="w" style="animation-delay:{r.random()*6+2:.1f}s"' if r.random() < .12 else ''
-                out.append(f'<rect{cls} x="{x+2.5:.1f}" y="{y}" width="{step-8:.1f}" height="{tall}" fill="{colour}"/>')
-            else:
-                out.append(f'<rect x="{x+2.5:.1f}" y="{y}" width="{step-8:.1f}" height="{tall}" fill="#0d1230"/>')
+            row = (dt.date.fromisoformat(d["date"]).weekday() + 1) % 7      # 0 = Sunday
+            out.append(f'<rect data-date="{d["date"]}" x="{x+2.5:.1f}" y="{ground - 82 + row * 11}" '
+                       f'width="{step-8:.1f}" height="8" fill="{LEVELS[d["contributionLevel"]]}"/>')
         out.append('</g>')
         mid = x + (step - 3) / 2
         if i == top_week and max(totals):
@@ -215,9 +219,11 @@ def draw(weeks, is_sample, now=None):
         out.append(f'<path class="ripple" d="M{r.randint(20, W-80)} {ground+8+k*3}h{r.randint(14, 46)}" stroke="#58a6ff" stroke-opacity=".3" style="animation-delay:-{k*.4:.1f}s"/>')
     out.append(f'<path d="M12 {ground+.5}H{W-12}" stroke="#58a6ff" stroke-opacity=".6"/>')
     out.append(f'<text x="20" y="326" class="s">{sum(days):,} contributions · longest streak {best} days · busiest week {max(totals)}</text>')
-    for k, (colour, label) in enumerate([("#58a6ff", "1-2"), ("#ffc857", "3-5"), ("#fff3b0", "6+")]):
-        lx = 690 + k * 52
-        out.append(f'<rect x="{lx}" y="316" width="8" height="11" fill="{colour}"/><text x="{lx+13}" y="326">{label}</text>')
+    out.append('<text x="690" y="326">less</text><text x="796" y="326">more</text>')
+    for k, colour in enumerate(list(LEVELS.values())[1:]):
+        out.append(f'<rect x="{726 + k * 16}" y="316" width="10" height="10" fill="{colour}"/>')
+    stamp = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone(dt.timedelta(hours=5, minutes=30)))
+    out.append(f'<text x="520" y="326" style="font-size:11px">as of {stamp:%d %b %H:%M} IST</text>')
     out.append('<text x="20" y="30" class="t">COMMIT CITY</text>')
     if is_sample:
         out.append('<text x="345" y="30" class="t" text-anchor="middle" style="fill:#ff7b72;letter-spacing:1px">SAMPLE DATA · NOT YOUR REAL ACTIVITY</text>')
@@ -230,8 +236,6 @@ text{{font:12px ui-monospace,Menlo,Consolas,monospace;fill:#8b949e}}
 .b{{transform-origin:0 {ground}px;animation:rise 1.4s cubic-bezier(.16,1,.3,1) both}}
 @keyframes rise{{from{{transform:scaleY(0)}}to{{transform:scaleY(1)}}}}
 .star{{fill:#fff;animation:tw 4s ease-in-out infinite}}
-.w{{animation:dim 6s ease-in-out infinite}}
-@keyframes dim{{50%{{opacity:.45}}}}
 .lights{{animation:fade 1.2s ease-out both}}
 @keyframes fade{{from{{opacity:0}}to{{opacity:1}}}}
 .ripple{{animation:drift 7s ease-in-out infinite alternate}}
