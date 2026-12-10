@@ -3,23 +3,11 @@ One building per week, one window per day. Run with --sample for made-up data.""
 import datetime as dt, json, math, os, random, sys, urllib.request
 
 def fetch():
-    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
-    now_ist = dt.datetime.now(ist)
-    to_dt = now_ist.replace(hour=23, minute=59, second=59, microsecond=0).astimezone(dt.timezone.utc)
-    from_dt = (now_ist - dt.timedelta(days=364)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(dt.timezone.utc)
-    query = """query($u:String!,$from:DateTime!,$to:DateTime!){
-      user(login:$u){contributionsCollection(from:$from,to:$to){contributionCalendar{
-        weeks{contributionDays{date contributionCount}}}}}}"""
+    query = """query($u:String!){user(login:$u){contributionsCollection{contributionCalendar{
+      weeks{contributionDays{date contributionCount}}}}}}"""
     req = urllib.request.Request(
         "https://api.github.com/graphql",
-        json.dumps({
-            "query": query,
-            "variables": {
-                "u": os.environ["GH_USER"],
-                "from": from_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "to": to_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        }).encode(),
+        json.dumps({"query": query, "variables": {"u": os.environ["GH_USER"]}}).encode(),
         {"Authorization": "bearer " + os.environ["GH_TOKEN"]})
     data = json.load(urllib.request.urlopen(req, timeout=30))
     if data.get("errors"):
@@ -147,7 +135,7 @@ def moon(now, r=18):
     tx = max(0.0, min(1.0, (ha + 105.0) / 210.0))
     ty = max(0.0, min(1.0, alt / 90.0))
     cx = 60.0 + tx * 740.0
-    cy = 132.0 - ty * 72.0
+    cy = 104.0 - ty * 44.0
     flip = "" if waxing else f' transform="translate({2 * cx:.1f} 0) scale(-1 1)"'
     shape = (f"M{cx:.1f} {cy - r:.1f}A{r} {r} 0 0 1 {cx:.1f} {cy + r:.1f}"
              f"A{r * abs(1 - 2 * lit):.2f} {r} 0 0 {int(lit > .5)} {cx:.1f} {cy - r:.1f}Z")
@@ -189,7 +177,8 @@ def draw(weeks, is_sample, now=None):
         top = ground - h
         out.append(f'<g class="b" style="animation-delay:{i*.022:.2f}s"><rect x="{x:.1f}" y="{top:.1f}" width="{step-3:.1f}" height="{h:.1f}" rx="1.5" fill="#1c2340" stroke="#2f3a66" stroke-width=".7"/>')
         out.append(f'<g class="lights" style="animation-delay:{.7+i*.022:.2f}s">')
-        for j, d in enumerate(week["contributionDays"]):
+        for d in week["contributionDays"]:
+            j = (dt.date.fromisoformat(d["date"]).weekday() + 1) % 7
             c, floor = d["contributionCount"], (h - 8) / 7
             y, tall = f"{ground - 4 - (j + 1) * floor + 1.5:.1f}", f"{floor - 3:.1f}"
             if c:
