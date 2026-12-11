@@ -25,6 +25,6 @@
 
 <div align="center">
 
-<img width="100%" src="https://raw.githubusercontent.com/kamanasis/kamanasis/output/city.svg" alt="My contributions as a city skyline: one building per week, one lit window per active day" />
+<img width="100%" src="https://kamanasis.vercel.app/api/live" alt="My contributions as a city skyline: one building per week, one lit window per active day" />
 
 </div>
