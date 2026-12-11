@@ -11,9 +11,12 @@
 <!-- PINS:START -->
 | Project | What it does | Built with |
 |:--|:--|:--|
-| [**Resumix →**](https://github.com/kamanasis/Resumix) | AI resume analysis and tailoring with ATS evaluation | `TypeScript` |
+| [**Resumix →**](https://github.com/kamanasis/Resumix) | Resumix – An AI-powered resume analysis and optimization platform built to improve job application success using ATS evaluation, intelligent resume tailoring, role-specific recommendations, and personalized career insights. · [Live demo](https://resumix-jade.vercel.app) | `TypeScript` |
 | [**HealthSetu →**](https://github.com/kamanasis/HealthSetu) | Connects patients, doctors and hospitals around health records | `React` `FastAPI` |
-| [**Multi-agent finance →**](https://github.com/kamanasis/multi-agent-finance) | [Live demo](https://multi-agent-finance-theta.vercel.app/) | `JavaScript` |
+| [**MUKUT →**](https://github.com/kamanasis/MUKUT) | — | — |
+| [**RentVault →**](https://github.com/kamanasis/RentVault) | [Live demo](https://rent-vault-pi.vercel.app) | `JavaScript` |
+| [**MINEGUARD →**](https://github.com/kamanasis/MINEGUARD) | AI-enabled integrated mine safety monitoring with real-time telemetry, risk assessment, alerts, anomaly detection, and multi-node visualization. | `TypeScript` |
+| [**Enginium →**](https://github.com/kamanasis/Enginium) | — | `JavaScript` |
 <!-- PINS:END -->
 
 <br/>
