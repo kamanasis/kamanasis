@@ -2,7 +2,7 @@ name: Commit City
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # every 5 minutes to keep contributions & moon in sync
+    - cron: "7,22,37,52 * * * *"   # every 15 minutes, away from the busy start of the hour
   repository_dispatch:
     types: [refresh-city]
   workflow_dispatch:
@@ -39,3 +39,16 @@ jobs:
           git add city.svg
           git commit -qm "Update Commit City"
           git push -qf "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" output
+
+      - name: Sync "Selected work" with pinned repos
+        env:
+          GH_USER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          python3 pins.py
+          if ! git diff --quiet -- README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qm "Sync pinned projects" -- README.md
+            git push -q origin HEAD:${{ github.event.repository.default_branch }}
+          fi

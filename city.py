@@ -131,28 +131,28 @@ def moon_pos(now, lat=LAT, lon=LON):
         h_topo += 1.02 / math.tan(math.radians(h_topo + 10.3 / (h_topo + 5.11))) / 60.0
     return h_topo, math.degrees(ha)
 
-def moon(now, r=18):
-    """Return (moon_svg, label_svg). East/rising on left, west/setting on right."""
+def moon(now, cx=812, cy=46, r=18):
+    """The moon, fixed in the upper right corner, showing the real phase at `now`.
+    Lit on the right while waxing (northern hemisphere). The label says if it is up over CITY."""
     lit, waxing = moon_phase(now)
-    alt, ha = moon_pos(now)
+    alt, _ = moon_pos(now)
     side = "waxing" if waxing else "waning"
     if lit < .01: name = "new moon"
     elif lit > .99: name = "full moon"
     elif .46 <= lit <= .54: name = "first quarter" if waxing else "last quarter"
     else: name = f"{side} {'crescent' if lit < .5 else 'gibbous'}"
-    if alt <= 0:
-        return "", f'<text x="840" y="30" text-anchor="end" style="font-size:11px">{CITY} · moon below horizon</text>'
-    tx = max(0.0, min(1.0, (ha + 105.0) / 210.0))
-    ty = max(0.0, min(1.0, alt / 90.0))
-    cx = 60.0 + tx * 740.0
-    cy = 104.0 - ty * 44.0
-    flip = "" if waxing else f' transform="translate({2 * cx:.1f} 0) scale(-1 1)"'
-    shape = (f"M{cx:.1f} {cy - r:.1f}A{r} {r} 0 0 1 {cx:.1f} {cy + r:.1f}"
-             f"A{r * abs(1 - 2 * lit):.2f} {r} 0 0 {int(lit > .5)} {cx:.1f} {cy - r:.1f}Z")
-    disc = (f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="40" fill="url(#glow)" opacity="{.2 + .8 * lit:.2f}"/>'
-            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r}" fill="#252c4d" stroke="#454e78" stroke-width=".8"/>'
+    where = f"up over {CITY}" if alt > 0 else f"below {CITY}'s horizon"
+    flip = "" if waxing else f' transform="translate({2 * cx} 0) scale(-1 1)"'
+    shape = (f"M{cx} {cy - r}A{r} {r} 0 0 1 {cx} {cy + r}"
+             f"A{r * abs(1 - 2 * lit):.2f} {r} 0 0 {int(lit > .5)} {cx} {cy - r}Z")
+    disc = (f'<circle cx="{cx}" cy="{cy}" r="40" fill="url(#glow)" opacity="{.45 + .55 * lit:.2f}"/>'
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#2b3357" stroke="#6b74a8" stroke-width="1"/>'
             f'<path d="{shape}" fill="#f0e6c0"{flip}/>')
-    label = f'<text x="840" y="30" text-anchor="end" style="font-size:11px">{CITY} · {name} · {lit:.0%} lit</text>'
+    if name != "new moon":      # a fine bright edge, so a very thin crescent can still be seen
+        disc += (f'<path d="M{cx} {cy - r}A{r} {r} 0 0 1 {cx} {cy + r}" fill="none" stroke="#f0e6c0" '
+                 f'stroke-width="1.5" stroke-linecap="round"{flip}/>')
+    label = "".join(f'<text x="{cx - 28}" y="{y}" text-anchor="end" style="font-size:11px">{text}</text>'
+                    for y, text in ((34, f"{name} · {lit:.0%} lit"), (50, where)))
     return disc, label
 
 def draw(weeks, is_sample, now=None):
@@ -167,7 +167,9 @@ def draw(weeks, is_sample, now=None):
     r = random.Random(1)
     out = [f'<rect width="{W}" height="{H}" rx="14" fill="url(#sky)"/>']
     for _ in range(55):
-        out.append(f'<circle class="star" cx="{r.randint(10, W-10)}" cy="{r.randint(42, 118)}" r="{r.choice([.7,1,1.4])}" style="animation-delay:-{r.random()*4:.1f}s"/>')
+        sx, sy, sr, sd = r.randint(10, W-10), r.randint(42, 118), r.choice([.7,1,1.4]), r.random() * 4
+        if not (590 < sx < 836 and sy < 62):      # keep stars off the moon's label
+            out.append(f'<circle class="star" cx="{sx}" cy="{sy}" r="{sr}" style="animation-delay:-{sd:.1f}s"/>')
     x = 12
     while x < W - 12:
         bw, bh = min(r.randint(18, 40), W - 12 - x), r.randint(60, 126)
