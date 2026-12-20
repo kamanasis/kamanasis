@@ -155,6 +155,100 @@ def moon(now, cx=812, cy=46, r=18):
                     for y, text in ((34, f"{name} · {lit:.0%} lit"), (50, where)))
     return disc, label
 
+# spots the contribution city must keep clear of stars: spire tips and the bridge
+SPIRES = ((332, 62), (596, 46), (462, 76), (84, 44))
+def star_blocked(sx, sy):
+    return (98 < sx < 310 and sy > 88) or any(abs(sx - cx) < 14 and sy > top - 8 for cx, top in SPIRES)
+
+def nyc_skyline():
+    """New York backdrop (Liberty, Brooklyn Bridge, Empire State, Chrysler, One WTC) drawn behind the contribution city."""
+    G = 240                       # the waterline, same as the real drawing
+    FAR, NEAR = "#0f1429", "#151b36"
+
+    # ---- landmarks (all drawn from simple shapes, standing on the waterline) ----
+    def empire_state(cx):
+        return (f'<path fill="{NEAR}" d="M{cx-17} {G}V132H{cx-12}V118H{cx-8}V106H{cx-4}V98H{cx-1.5}V70H{cx+1.5}V98H{cx+4}'
+                f'V106H{cx+8}V118H{cx+12}V132H{cx+17}V{G}Z"/>'
+                f'<circle class="beacon" cx="{cx}" cy="68" r="1.6" fill="#ff5f57"/>')
+
+    def one_wtc(cx):
+        return (f'<path fill="{NEAR}" d="M{cx-15} {G}V150L{cx-2.5} 100L{cx-1} 52H{cx+1}L{cx+2.5} 100L{cx+15} 150V{G}Z"/>'
+                f'<circle class="beacon" cx="{cx}" cy="51" r="1.6" fill="#ff5f57"/>')
+
+    def chrysler(cx):
+        tiers = "".join(f'<path fill="{NEAR}" d="M{cx-w} {y1}Q{cx} {y0-6} {cx+w} {y1}V{y1+7}H{cx-w}Z"/>'
+                        for w, y0, y1 in ((10, 134, 142), (8, 126, 134), (6, 119, 127), (4.2, 112, 120)))
+        return (f'<rect x="{cx-11}" y="142" width="22" height="{G-142}" fill="{NEAR}"/>{tiers}'
+                f'<path fill="{NEAR}" d="M{cx-1} 108L{cx} 80L{cx+1} 108Z"/>')
+
+    def liberty(cx):
+        rays = "".join(f'<path d="M{cx} 80L{cx+dx} {80-dy}" stroke="{NEAR}" stroke-width="1.1"/>'
+                       for dx, dy in ((-5, 4), (-3.5, 6.5), (-1.2, 7.5), (1.2, 7.5), (3.5, 6.5), (5, 4)))
+        return (f'<rect x="{cx-9}" y="128" width="18" height="{G-128}" fill="{NEAR}"/>'
+                f'<path fill="{NEAR}" d="M{cx-8} 128L{cx-6} 98Q{cx-5} 88 {cx-2} 86H{cx+2}Q{cx+5} 88 {cx+6} 98L{cx+8} 128Z"/>'
+                f'<circle cx="{cx}" cy="81" r="3.4" fill="{NEAR}"/>{rays}'
+                f'<path d="M{cx+4} 90L{cx+9} 70L{cx+9.5} 58" stroke="{NEAR}" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
+                f'<rect x="{cx+7.6}" y="55" width="3.6" height="4" fill="{NEAR}"/>'
+                f'<path class="flame" d="M{cx+9.4} 48Q{cx+12} 53 {cx+9.4} 55.5Q{cx+6.8} 53 {cx+9.4} 48Z" fill="#ffc857"/>'
+                f'<rect x="{cx-9.5}" y="93" width="4.5" height="7" fill="{NEAR}"/>')
+
+    def water_tank(x, top):
+        return (f'<path d="M{x+1} {top}v7M{x+9} {top}v7" stroke="{NEAR}" stroke-width="1.2"/>'
+                f'<rect x="{x}" y="{top-11}" width="10" height="11" fill="{NEAR}"/>'
+                f'<path d="M{x-1} {top-11}L{x+5} {top-17}L{x+11} {top-11}Z" fill="{NEAR}"/>')
+
+    LAND = {"liberty": (84, 14), "esb": (332, 18), "chrysler": (462, 13), "wtc": (596, 16)}   # centre, half-width
+    keep_clear = [(c - w - 4, c + w + 4) for c, w in LAND.values()]
+    bridge_clear = [(102, 306)]
+
+
+    BR = "#1d2550"
+    def brooklyn_bridge(a=104, b=302, t1=140, t2=245, deck=148, top=98):
+        def tower(cx):
+            # two stone piers with pointed gothic arches, evenodd so the sky shows through
+            o = f"M{cx-9} {deck+6}V{top+8}L{cx-6} {top+8}L{cx-5} {top}H{cx+5}L{cx+6} {top+8}L{cx+9} {top+8}V{deck+6}Z"
+            h1 = f"M{cx-3.2} {deck+6}V{top+34}Q{cx-3.2} {top+27} {cx} {top+21}Q{cx+3.2} {top+27} {cx+3.2} {top+34}V{deck+6}Z"
+            h2 = f"M{cx-2.6} {top+17}V{top+13}Q{cx-2.6} {top+9} {cx} {top+5}Q{cx+2.6} {top+9} {cx+2.6} {top+13}V{top+17}Z"
+            return f'<path fill="{BR}" fill-rule="evenodd" d="{o}{h1}{h2}"/>'
+        mid = (t1 + t2) / 2
+        cab = (f'<path d="M{a} {deck}Q{(a+t1)/2} {(deck+top+3)/2+7} {t1} {top+3}Q{mid} {top+80} {t2} {top+3}Q{(t2+b)/2} {(deck+top+3)/2+7} {b} {deck}"'
+               f' fill="none" stroke="{BR}" stroke-width="1.5"/>')
+        stays = []
+        for k in range(1, 9):
+            dx = k * (t2 - t1) / 18                      # fan across the main span
+            stays.append(f"M{t1} {top+4}L{t1+dx:.1f} {deck}M{t2} {top+4}L{t2-dx:.1f} {deck}")
+            sx = k * (t1 - a) / 9                        # fan down the side spans
+            stays.append(f"M{t1} {top+4}L{t1-sx:.1f} {deck}M{t2} {top+4}L{t2+k*(b-t2)/9:.1f} {deck}")
+        stay = f'<path d="{"".join(stays)}" stroke="{BR}" stroke-width=".55" opacity=".85" fill="none"/>'
+        road = f'<rect x="{a}" y="{deck-1}" width="{b-a}" height="4" fill="{BR}"/>'
+        lamps = "".join(f'<circle cx="{x}" cy="{deck-3}" r=".8" fill="#ffc857" opacity=".75"/>' for x in range(a + 10, b - 4, 14))
+        return f'<g id="bridge">{stay}{cab}{road}{tower(t1)}{tower(t2)}{lamps}</g>'
+
+    def blocks(r, lo, hi, wlo, whi, colour, steps):
+        out, x = [], 12
+        while x < 848:
+            w = min(r.randint(wlo, whi), 848 - x); h = r.randint(lo, hi); top = G - h
+            if any(a < x + w and x < b for a, b in keep_clear + (bridge_clear if colour == NEAR else [])):
+                x += w; continue
+            if steps and w > 22 and r.random() < .55:          # stepped setback, the classic Manhattan crown
+                out.append(f'<path fill="{colour}" d="M{x} {G}V{top+10}H{x+4}V{top+4}H{x+w-4}V{top+10}H{x+w}V{G}Z"/>')
+                if r.random() < .5:
+                    out.append(f'<path d="M{x+w/2} {top+4}v-{r.randint(6,12)}" stroke="{colour}" stroke-width="1.2"/>')
+            else:
+                out.append(f'<rect x="{x}" y="{top}" width="{w}" height="{h}" fill="{colour}"/>')
+            if colour == NEAR and h > 100 and w > 18 and r.random() < .34:
+                out.append(water_tank(x + w / 2 - 5, top))
+            x += w
+        return "".join(out)
+
+    r = random.Random(11)
+    return ('<g id="nyc">'
+            f'<rect x="0" y="120" width="860" height="{G-120}" fill="url(#cityglow)"/>'
+            + blocks(r, 58, 104, 16, 34, FAR, False)
+            + blocks(r, 96, 132, 20, 44, NEAR, True)
+            + brooklyn_bridge() + liberty(LAND["liberty"][0]) + empire_state(LAND["esb"][0]) + chrysler(LAND["chrysler"][0]) + one_wtc(LAND["wtc"][0])
+            + '</g>')
+
 def draw(weeks, is_sample, now=None):
     W, H, ground = 860, 340, 240
     days = [d["contributionCount"] for w in weeks for d in w["contributionDays"]]
@@ -168,13 +262,13 @@ def draw(weeks, is_sample, now=None):
     out = [f'<rect width="{W}" height="{H}" rx="14" fill="url(#sky)"/>']
     for _ in range(55):
         sx, sy, sr, sd = r.randint(10, W-10), r.randint(42, 118), r.choice([.7,1,1.4]), r.random() * 4
-        if not (590 < sx < 836 and sy < 62):      # keep stars off the moon's label
+        if not (590 < sx < 836 and sy < 62) and not star_blocked(sx, sy):      # keep stars off the moon's label and the skyline
             out.append(f'<circle class="star" cx="{sx}" cy="{sy}" r="{sr}" style="animation-delay:-{sd:.1f}s"/>')
     x = 12
-    while x < W - 12:
+    while x < W - 12:      # (draws kept so everything random below stays exactly where it was)
         bw, bh = min(r.randint(18, 40), W - 12 - x), r.randint(60, 126)
-        out.append(f'<rect x="{x}" y="{ground-bh}" width="{bw}" height="{bh}" fill="#151b36"/>')
         x += bw
+    out.append(nyc_skyline())
     moon_disc, moon_label = moon(now or dt.datetime.now(dt.timezone.utc))
     if moon_disc:
         out.append(moon_disc)
@@ -231,7 +325,7 @@ def draw(weeks, is_sample, now=None):
         out.append('<text x="345" y="30" class="t" text-anchor="middle" style="fill:#ff7b72;letter-spacing:1px">SAMPLE DATA · NOT YOUR REAL ACTIVITY</text>')
     out.append(moon_label)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="My contributions as a city skyline">
-<defs><clipPath id="water"><rect x="0" y="{ground}" width="{W}" height="48"/></clipPath><radialGradient id="glow"><stop offset=".3" stop-color="#f0e6c0" stop-opacity=".22"/><stop offset="1" stop-color="#f0e6c0" stop-opacity="0"/></radialGradient><linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#0d1230"/><stop offset="1" stop-color="#0d1117"/></linearGradient></defs>
+<defs><clipPath id="water"><rect x="0" y="{ground}" width="{W}" height="48"/></clipPath><radialGradient id="glow"><stop offset=".3" stop-color="#f0e6c0" stop-opacity=".22"/><stop offset="1" stop-color="#f0e6c0" stop-opacity="0"/></radialGradient><linearGradient id="sky" x2="0" y2="1"><stop offset="0" stop-color="#0d1230"/><stop offset="1" stop-color="#0d1117"/></linearGradient><linearGradient id="cityglow" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff9a4d" stop-opacity="0"/><stop offset="1" stop-color="#ff9a4d" stop-opacity=".16"/></linearGradient></defs>
 <style>
 text{{font:12px ui-monospace,Menlo,Consolas,monospace;fill:#8b949e}}
 .t{{font-weight:700;letter-spacing:2px;fill:#c9d1d9}}.s{{font-size:13px;fill:#c9d1d9}}
@@ -244,7 +338,7 @@ text{{font:12px ui-monospace,Menlo,Consolas,monospace;fill:#8b949e}}
 @keyframes drift{{from{{transform:translateX(-12px);opacity:.3}}to{{transform:translateX(12px);opacity:1}}}}
 .shoot{{opacity:0;animation:shoot 9s 3s ease-in infinite}}
 @keyframes shoot{{0%{{opacity:0;transform:translate(0,0)}}3%{{opacity:1}}12%,100%{{opacity:0;transform:translate(150px,60px)}}}}
-.beacon{{animation:tw 2.4s ease-in-out infinite}}
+.beacon{{animation:tw 2.4s ease-in-out infinite}}.flame{{animation:tw 1.6s ease-in-out infinite}}
 @keyframes tw{{50%{{opacity:.2}}}}
 @media (prefers-reduced-motion:reduce){{*{{animation:none!important}}}}
 </style>
