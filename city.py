@@ -82,9 +82,9 @@ _MOON_B = (
     (4, 0, -1, -1, 1828), (0, 1, 0, 1, -1794),
 )
 
-def moon_pos(now, lat=LAT, lon=LON):
-    """Topocentric apparent (altitude_deg, hour_angle_deg) for (lat, lon) at UTC `now`.
-    Uses Jean Meeus, Astronomical Algorithms, chapters 12, 13, 22, 40 and 47."""
+def moon_ecl(now):
+    """Geocentric ecliptic position of the moon: (longitude, latitude) in radians, distance in km,
+    plus T (Julian centuries) and days since J2000. Jean Meeus, Astronomical Algorithms, chapter 47."""
     days_j2000 = (now - dt.datetime(2000, 1, 1, 12, tzinfo=dt.timezone.utc)).total_seconds() / 86400.0
     T = (days_j2000 + 69.0 / 86400.0) / 36525.0
     Lp = 218.3164477 + 481267.88123421 * T - 0.0015786 * T**2 + T**3 / 538841 - T**4 / 65194000
@@ -113,6 +113,12 @@ def moon_pos(now, lat=LAT, lon=LON):
     lam = math.radians(Lp + sl / 1e6)
     beta = math.radians(sb / 1e6)
     dist_km = 385000.56 + sr / 1000.0
+    return lam, beta, dist_km, T, days_j2000
+
+def moon_pos(now, lat=LAT, lon=LON):
+    """Topocentric apparent (altitude_deg, hour_angle_deg) for (lat, lon) at UTC `now`.
+    Uses Jean Meeus, Astronomical Algorithms, chapters 12, 13, 22, 40 and 47."""
+    lam, beta, dist_km, T, days_j2000 = moon_ecl(now)
     eps = math.radians(23.4392911 - 0.0130042 * T)
 
     ra = math.atan2(math.sin(lam) * math.cos(eps) - math.tan(beta) * math.sin(eps), math.cos(lam))
@@ -131,11 +137,72 @@ def moon_pos(now, lat=LAT, lon=LON):
         h_topo += 1.02 / math.tan(math.radians(h_topo + 10.3 / (h_topo + 5.11))) / 60.0
     return h_topo, math.degrees(ha)
 
-def moon(now, cx=812, cy=46, r=18):
-    """The moon, fixed in the upper right corner, showing the real phase at `now`.
-    Lit on the right while waxing (northern hemisphere). The label says if it is up over CITY."""
+def sun_ecl(now):
+    """Geocentric ecliptic longitude of the sun (degrees) and its distance (AU).
+    Jean Meeus, Astronomical Algorithms, chapter 25 (low accuracy, about 0.01 degrees)."""
+    T = ((now - dt.datetime(2000, 1, 1, 12, tzinfo=dt.timezone.utc)).total_seconds() / 86400.0 + 69.0 / 86400.0) / 36525.0
+    L0 = 280.46646 + 36000.76983 * T + 0.0003032 * T**2
+    M = math.radians(357.52911 + 35999.05029 * T - 0.0001537 * T**2)
+    C = ((1.914602 - 0.004817 * T - 0.000014 * T**2) * math.sin(M) + (0.019993 - 0.000101 * T) * math.sin(2 * M)
+         + 0.000289 * math.sin(3 * M))
+    e = 0.016708634 - 0.000042037 * T - 0.0000001267 * T**2
+    R = 1.000001018 * (1 - e * e) / (1 + e * math.cos(M + math.radians(C)))
+    return (L0 + C) % 360.0, R
+
+def lunar_eclipse(now):
+    """Is the moon inside the Earth's shadow right now? Returns None, or a dict with the umbral and penumbral
+    magnitudes and where the shadow sits over the moon (in moon radii: dx to the right, dy down, as seen from the
+    northern hemisphere) and how big it is. Jean Meeus, Astronomical Algorithms, chapter 54 (Danjon's 1.02 enlargement)."""
+    lam, beta, dist_km, _, _ = moon_ecl(now)
+    sun_lon, R = sun_ecl(now)
+    east = (sun_lon + 180.0 - math.degrees(lam) + 540.0) % 360.0 - 180.0     # shadow's longitude minus the moon's
+    east *= math.cos(beta)
+    north = -math.degrees(beta)                                              # the shadow sits on the ecliptic (latitude 0)
+    d = math.hypot(east, north)
+    pi_m = math.degrees(math.asin(6378.14 / dist_km))
+    s_m = math.degrees(math.asin(0.272481 * math.sin(math.radians(pi_m))))
+    pi_s, s_s = 0.002442 / R, 0.266994 / R                                   # sun's parallax and radius, degrees
+    r_umbra, r_pen = 1.02 * (pi_m + pi_s - s_s), 1.02 * (pi_m + pi_s + s_s)
+    umbral = (r_umbra - d + s_m) / (2 * s_m)
+    penumbral = (r_pen - d + s_m) / (2 * s_m)
+    if penumbral <= 0:
+        return None
+    return {"umbral": umbral, "penumbral": penumbral, "dx": -east / s_m, "dy": -north / s_m,
+            "r_umbra": r_umbra / s_m, "r_pen": r_pen / s_m}
+
+# Real features of the moon as seen from the northern hemisphere (unit disc, x right, y down):
+# maria as (x, y, half-width, half-height, tilt degrees), craters as (x, y, radius).
+_MARIA = ((-.30, -.42, .31, .25, -10), (.12, -.38, .19, .17, 0), (.32, -.10, .27, .19, -20), (.68, -.27, .12, .085, 10),
+          (.62, .19, .085, .16, 25), (.40, .31, .085, .085, 0), (-.18, .42, .20, .13, 5), (-.50, .33, .10, .10, 0),
+          (-.60, -.02, .20, .36, 5), (-.02, -.80, .34, .055, 0), (.02, -.14, .075, .07, 0), (-.40, -.62, .12, .08, 20))
+_CRATERS = ((-.12, .78, .055), (-.21, -.08, .05), (-.52, -.13, .035), (-.62, -.28, .035), (-.13, -.70, .06),
+            (.27, .62, .04), (.50, .52, .035), (-.30, .66, .04), (.75, .05, .03), (-.75, .30, .03))
+
+def moon_surface():
+    """The moon's face: dark maria, bright rayed craters and soft limb shading, in unit-disc coordinates."""
+    rnd = random.Random(5)
+    out = ['<g filter="url(#moonblur)" fill="#8f8868" opacity=".62">']
+    out += [f'<ellipse cx="{x}" cy="{y}" rx="{a}" ry="{b}" transform="rotate({t} {x} {y})"/>' for x, y, a, b, t in _MARIA]
+    out.append('</g><g fill="none" stroke="#fff8dc" stroke-opacity=".55" stroke-width=".014">')
+    out += [f'<path d="M-.12 .78L{-.12 + .62 * math.cos(math.radians(a)):.2f} {.78 + .62 * math.sin(math.radians(a)):.2f}"/>'
+            for a in (200, 225, 250, 290, 320, 345, 20, 155)]                # rays from Tycho
+    out.append('</g><g fill="#fffbe6" fill-opacity=".8">')
+    out += [f'<circle cx="{x}" cy="{y}" r="{c * .55:.3f}"/>' for x, y, c in _CRATERS]
+    out.append('</g><g fill="none" stroke="#a8a07c" stroke-opacity=".6" stroke-width=".018">')
+    out += [f'<circle cx="{x}" cy="{y}" r="{c}"/>' for x, y, c in _CRATERS]
+    for _ in range(22):                                                      # small craters scattered over the highlands
+        a, d, c = rnd.uniform(0, 6.283), math.sqrt(rnd.uniform(.05, .8)), rnd.uniform(.018, .04)
+        out.append(f'<circle cx="{d * math.cos(a):.2f}" cy="{d * math.sin(a):.2f}" r="{c:.3f}"/>')
+    out.append('</g><circle r="1" fill="url(#limb)"/>')
+    return "".join(out)
+
+def moon(now, cx=812, cy=46, r=22):
+    """The moon, fixed in the upper right corner, showing the real phase at `now`, a textured face, and the
+    Earth's shadow during a real lunar eclipse. Lit on the right while waxing (northern hemisphere).
+    The label says if it is up over CITY."""
     lit, waxing = moon_phase(now)
     alt, _ = moon_pos(now)
+    eclipse = lunar_eclipse(now)
     side = "waxing" if waxing else "waning"
     if lit < .01: name = "new moon"
     elif lit > .99: name = "full moon"
@@ -145,14 +212,33 @@ def moon(now, cx=812, cy=46, r=18):
     flip = "" if waxing else f' transform="translate({2 * cx} 0) scale(-1 1)"'
     shape = (f"M{cx} {cy - r}A{r} {r} 0 0 1 {cx} {cy + r}"
              f"A{r * abs(1 - 2 * lit):.2f} {r} 0 0 {int(lit > .5)} {cx} {cy - r}Z")
-    disc = (f'<circle cx="{cx}" cy="{cy}" r="40" fill="url(#glow)" opacity="{.45 + .55 * lit:.2f}"/>'
+    glow = (.45 + .55 * lit) * (1 - .75 * max(0.0, min(1.0, eclipse["umbral"]))) if eclipse else .45 + .55 * lit
+    disc = (f'<defs><clipPath id="moonlit"><path d="{shape}"{flip}/></clipPath>'
+            f'<clipPath id="moondisc"><circle cx="{cx}" cy="{cy}" r="{r}"/></clipPath>'
+            '<filter id="moonblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".03"/></filter>'
+            '<radialGradient id="limb"><stop offset=".7" stop-color="#2a2410" stop-opacity="0"/>'
+            '<stop offset="1" stop-color="#2a2410" stop-opacity=".34"/></radialGradient></defs>'
+            f'<circle cx="{cx}" cy="{cy}" r="{r * 2.2:.0f}" fill="url(#glow)" opacity="{glow:.2f}"/>'
             f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#2b3357" stroke="#6b74a8" stroke-width="1"/>'
-            f'<path d="{shape}" fill="#f0e6c0"{flip}/>')
+            f'<path d="{shape}" fill="#f0e6c0"{flip}/>'
+            f'<g clip-path="url(#moonlit)"><g transform="translate({cx} {cy}) scale({r})">{moon_surface()}</g></g>')
+    if eclipse:       # the Earth's shadow sliding over the moon: dark copper umbra inside a soft grey penumbra
+        k, u = r, eclipse["r_umbra"] / eclipse["r_pen"]
+        disc += (f'<defs><radialGradient id="shadow"><stop offset="0" stop-color="#4a1608" stop-opacity=".9"/>'
+                 f'<stop offset="{max(u - .03, 0):.3f}" stop-color="#4a1608" stop-opacity=".86"/>'
+                 f'<stop offset="{u + .02:.3f}" stop-color="#140806" stop-opacity=".42"/>'
+                 f'<stop offset="1" stop-color="#140806" stop-opacity="0"/></radialGradient></defs>'
+                 f'<circle clip-path="url(#moondisc)" cx="{cx + eclipse["dx"] * k:.2f}" cy="{cy + eclipse["dy"] * k:.2f}" '
+                 f'r="{eclipse["r_pen"] * k:.2f}" fill="url(#shadow)"/>')
     if name != "new moon":      # a fine bright edge, so a very thin crescent can still be seen
-        disc += (f'<path d="M{cx} {cy - r}A{r} {r} 0 0 1 {cx} {cy + r}" fill="none" stroke="#f0e6c0" '
-                 f'stroke-width="1.5" stroke-linecap="round"{flip}/>')
-    label = "".join(f'<text x="{cx - 28}" y="{y}" text-anchor="end" style="font-size:11px">{text}</text>'
-                    for y, text in ((34, f"{name} · {lit:.0%} lit"), (50, where)))
+        edge = f'<circle cx="{cx}" cy="{cy}" r="{r}"' if lit > .98 else f'<path d="M{cx} {cy - r}A{r} {r} 0 0 1 {cx} {cy + r}"{flip}'
+        disc += f'{edge} fill="none" stroke="#f0e6c0" stroke-width="1.5" stroke-linecap="round"/>'
+    lines = [f"{name} · {lit:.0%} lit", where]
+    if eclipse and eclipse["umbral"] >= 1: lines.append("total lunar eclipse")
+    elif eclipse and eclipse["umbral"] > 0: lines.append(f"partial lunar eclipse · mag {eclipse['umbral']:.2f}")
+    elif eclipse and eclipse["penumbral"] > .02: lines.append("penumbral eclipse")
+    label = "".join(f'<text x="{cx - r - 10}" y="{34 + 16 * n}" text-anchor="end" style="font-size:11px">{text}</text>'
+                    for n, text in enumerate(lines))
     return disc, label
 
 # spots the contribution city must keep clear of stars: spire tips and the bridge
@@ -262,7 +348,7 @@ def draw(weeks, is_sample, now=None):
     out = [f'<rect width="{W}" height="{H}" rx="14" fill="url(#sky)"/>']
     for _ in range(55):
         sx, sy, sr, sd = r.randint(10, W-10), r.randint(42, 118), r.choice([.7,1,1.4]), r.random() * 4
-        if not (590 < sx < 836 and sy < 62) and not star_blocked(sx, sy):      # keep stars off the moon's label and the skyline
+        if not (590 < sx < 836 and sy < 74) and not star_blocked(sx, sy):      # keep stars off the moon's label and the skyline
             out.append(f'<circle class="star" cx="{sx}" cy="{sy}" r="{sr}" style="animation-delay:-{sd:.1f}s"/>')
     x = 12
     while x < W - 12:      # (draws kept so everything random below stays exactly where it was)
